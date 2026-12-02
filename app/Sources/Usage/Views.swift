@@ -283,10 +283,11 @@ struct MiniMeter: View {
     var body: some View {
         VStack(spacing: 4) {
             HStack(spacing: 4) {
-                Text(title).font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.fg2).lineLimit(1).minimumScaleFactor(0.8)
+                Text(title).font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.fg2).lineLimit(1).minimumScaleFactor(0.75)
                 Spacer(minLength: 0)
                 Text(window.map { "\(Int($0.used.rounded()))%" } ?? "–")
                     .font(.system(size: 11, weight: .semibold, design: .rounded)).monospacedDigit()
+                    .fixedSize()   // the number always shows in full; the title gives way
             }
             UsageBar(used: window?.used ?? 0, height: 5)
         }
@@ -334,7 +335,7 @@ struct AgyRow: View {
                             MiniMeter(title: "Gemini", window: account.gemini?.week)
                             // agy only lists the model groups the plan has; don't keep an empty column.
                             if account.claude != nil {
-                                MiniMeter(title: "Claude & GPT", window: account.claude?.week)
+                                MiniMeter(title: "Claude/GPT", window: account.claude?.week)
                             }
                         }
                     }

@@ -238,7 +238,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.setAccessibilityLabel("Usage" + (pct.map { ", \(store.menuBarName ?? "") 5 hour \(Int($0.rounded())) percent" } ?? ""))
     }
 
-    /// Debug: render the popover (light, dark) and the details window to PNG files.
+    private func render(_ content: AnyView, _ appearance: NSAppearance.Name, to path: String) {
+        let host = NSHostingView(rootView: content.environmentObject(store))
+        host.appearance = NSAppearance(named: appearance)
+        let size = host.fittingSize
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        window.appearance = host.appearance
+        host.frame = NSRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
+
+    /// README picture: the open popover hanging under a menu bar strip, on a dark backdrop.
+    private func hero() -> some View {
+        let panel = RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous)
+        return VStack(alignment: .trailing, spacing: 6) {
+            HStack(spacing: 16) {
+                Spacer()
+                Image(nsImage: MenuBarImage.make(five: store.mainFive, week: store.mainWeek, attention: store.needsAttention))
+                    .padding(.horizontal, 6).frame(height: 24)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.18)))   // "open" highlight
+                Image(systemName: "wifi")
+                Image(systemName: "battery.75percent")
+                Text("Wed 9:41")
+            }
+            .font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.92))
+            .padding(.horizontal, 18).frame(height: 32)
+            .background(Color.black.opacity(0.35))
+            PopoverView()
+                .background(Color(nsColor: Theme.base))
+                .clipShape(panel)
+                .overlay(panel.strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.55), radius: 28, y: 14)
+                .padding(.trailing, 48)   // centred under the menu bar icon, like the real panel
+        }
+        .padding(.bottom, 48)
+        .frame(width: 460)
+        .background(LinearGradient(colors: [Color(nsColor: Theme.hex(0x27344F)), Color(nsColor: Theme.hex(0x0E1117))],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing))
+    }
+
+    /// Debug: render the popover (light, dark), the details window and the README picture to PNG files.
     private func snapshot(into dir: String) {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         let variants: [(String, NSAppearance.Name, Bool)] = [("light", .aqua, false), ("dark", .darkAqua, false), ("details-dark", .darkAqua, true)]
@@ -260,18 +303,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     .background(Color(nsColor: bg)))
                 : AnyView(PopoverView().background(Color(nsColor: bg))   // the panel's rounded shape
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous)))
-            let host = NSHostingView(rootView: content.environmentObject(store))
-            host.appearance = NSAppearance(named: appearance)
-            let size = host.fittingSize
-            let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
-            window.contentView = host
-            window.appearance = host.appearance
-            host.frame = NSRect(origin: .zero, size: size)
-            host.layoutSubtreeIfNeeded()
-            guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { continue }
-            host.cacheDisplay(in: host.bounds, to: rep)
-            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
+            render(content, appearance, to: "\(dir)/\(name).png")
         }
+        render(AnyView(hero()), .darkAqua, to: "\(dir)/hero.png")
         // menu bar states on light and dark bars
         let states: [(Double, Double, Bool)] = [(59, 27, false), (74, 40, false), (88, 74, false), (96, 90, false), (59, 27, true)]
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
