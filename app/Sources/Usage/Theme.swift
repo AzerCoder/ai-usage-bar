@@ -38,6 +38,20 @@ enum Theme {
 
     /// Deep near-black surface used by the panel tint and the details window.
     static let base = NSColor(srgbRed: 0.043, green: 0.047, blue: 0.063, alpha: 1)   // #0B0C10
+
+    // Shape
+    enum Radius {
+        static let panel: CGFloat = 22
+        static let card: CGFloat = 18
+        static let row: CGFloat = 12
+    }
+
+    /// Card edge: a light top highlight fading out toward the bottom.
+    static let cardStroke = LinearGradient(colors: [Color.white.opacity(0.14), Color.white.opacity(0.035)],
+                                           startPoint: .top, endPoint: .bottom)
+    static let softFill = Color.white.opacity(0.06)
+    static let claude = Color(nsColor: hex(0xD97757))
+    static let agy = Color(nsColor: hex(0x4C8DF6))
 }
 
 enum Severity {

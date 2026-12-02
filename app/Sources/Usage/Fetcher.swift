@@ -238,6 +238,41 @@ enum ClaudeFetcher {
     }
 }
 
+// MARK: profile keychain
+
+/// An extra agy account runs with its own HOME. agy saves its login through /usr/bin/security, which
+/// uses $HOME/Library/Keychains/login.keychain-db; a bare folder has none, so macOS shows
+/// "Keychain Not Found" and the login is never kept. Give the profile a password-less keychain that
+/// never locks, once, and unlock it (it starts locked after a reboot). Never touches the real home.
+enum ProfileKeychain {
+    static func prepare(home: String) {
+        let fm = FileManager.default
+        let real = NSHomeDirectory()
+        let lib = URL(fileURLWithPath: home + "/Library").resolvingSymlinksInPath().path
+        guard !home.isEmpty, URL(fileURLWithPath: home).resolvingSymlinksInPath().path != real,
+              lib != real + "/Library" else { return }
+        let kc = home + "/Library/Keychains/login.keychain-db"
+        if !fm.fileExists(atPath: kc) {
+            try? fm.createDirectory(atPath: home + "/Library/Keychains", withIntermediateDirectories: true)
+            security(["create-keychain", "-p", "", kc], home: home)
+            security(["set-keychain-settings", kc], home: home)   // no auto-lock
+        }
+        security(["unlock-keychain", "-p", "", kc], home: home)
+    }
+
+    private static func security(_ args: [String], home: String) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+        p.arguments = args
+        var env = ProcessInfo.processInfo.environment
+        env["HOME"] = home
+        p.environment = env
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        do { try p.run(); p.waitUntilExit() } catch {}
+    }
+}
+
 // MARK: agy
 
 enum AgyFetcher {
@@ -251,9 +286,22 @@ enum AgyFetcher {
             return rec
         }
         var env: [String: String] = [:]
-        if let h = a.home, !h.isEmpty { env["HOME"] = Paths.absolute(h) }
+        if let h = a.home, !h.isEmpty {
+            env["HOME"] = Paths.absolute(h)
+            ProfileKeychain.prepare(home: Paths.absolute(h))
+        }
         // `/usage` reports the quota without spending any (newer agy has no `/quota`).
-        let r = await runProcess(bin, ["-p", "/usage", "--output-format", "json"], env: env, cwd: "/tmp", timeout: 60, mergeStderr: true)
+        func run() async -> ProcResult {
+            await runProcess(bin, ["-p", "/usage", "--output-format", "json"], env: env, cwd: "/tmp", timeout: 60, mergeStderr: true)
+        }
+        var r = await run()
+        // A signed-in account whose token refresh hits a network hiccup reports "not logged in" for one
+        // run. If it worked last time, try once more before asking the user to sign in again.
+        if r.launchError == nil, !hasQuota(r.output), isLoginPrompt(r.output),
+           let p = prior, !p.needsLogin, p.fetchedAt != nil {
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            r = await run()
+        }
         if let e = r.launchError { rec.error = e; return rec }
 
         let groups = parseJSON(r.output) ?? parse(r.output)
@@ -262,8 +310,7 @@ enum AgyFetcher {
             rec.fetchedAt = rec.lastAttempt; rec.needsLogin = false; rec.error = nil
             return rec
         }
-        let low = r.output.lowercased()
-        if ["authentication", "not signed in", "sign in", "not logged in", "log in", "login"].contains(where: low.contains) {
+        if isLoginPrompt(r.output) {
             rec.needsLogin = true; rec.error = nil
         } else if r.timedOut {
             rec.error = "agy /usage timed out"
@@ -272,6 +319,16 @@ enum AgyFetcher {
             rec.error = tail.isEmpty ? "agy returned no quota data" : String(tail.suffix(200))
         }
         return rec
+    }
+
+    static func hasQuota(_ text: String) -> Bool {
+        let g = parseJSON(text) ?? parse(text)
+        return g.gemini != nil || g.claude != nil
+    }
+
+    static func isLoginPrompt(_ text: String) -> Bool {
+        let low = text.lowercased()
+        return ["authentication", "not signed in", "sign in", "not logged in", "log in", "login"].contains(where: low.contains)
     }
 
     /// `/usage --output-format json`: command.data.groups[].buckets[] with window "weekly" / "5h",

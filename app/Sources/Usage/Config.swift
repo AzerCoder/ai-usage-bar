@@ -160,7 +160,17 @@ struct AppConfig: Codable, Equatable {
             used.insert(name)
             cfg.claude.append(ClaudeConfig(name: name, label: nil, configDir: d.replacingOccurrences(of: home, with: "~"), keychainService: nil))
         }
-        if Paths.find("agy") != nil { cfg.agy.append(AgyConfig(name: "agy", home: nil, enabled: true)) }
+        if Paths.find("agy") != nil {
+            cfg.agy.append(AgyConfig(name: "agy", home: nil, enabled: true))
+            // Extra accounts set up as the README describes: one HOME per account in ~/.agy-accounts.
+            let extra = home + "/.agy-accounts"
+            for n in ((try? fm.contentsOfDirectory(atPath: extra)) ?? []).sorted() where !n.hasPrefix(".") {
+                var isDir: ObjCBool = false
+                guard fm.fileExists(atPath: extra + "/" + n, isDirectory: &isDir), isDir.boolValue,
+                      !cfg.agy.contains(where: { $0.name.lowercased() == n.lowercased() }) else { continue }
+                cfg.agy.append(AgyConfig(name: n, home: "~/.agy-accounts/" + n, enabled: true))
+            }
+        }
         cfg.menuBarAccount = cfg.claude.first?.name
         return cfg
     }

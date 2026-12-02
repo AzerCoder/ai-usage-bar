@@ -28,7 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var measurer: NSHostingController<AnyView>!   // same content off-screen: gives its natural height
     private var syncPending = false
     private var detailsWindow: NSWindow?
-    private let panelWidth: CGFloat = 340
+    private let panelWidth: CGFloat = 300
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -93,8 +93,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         effect.material = .hudWindow   // darkest system material
         effect.blendingMode = .behindWindow
         effect.state = .active
+        // A behind-window blur ignores the layer's cornerRadius: without a mask image the square blur
+        // shows past the rounded corners. The mask also gives the window shadow the rounded shape.
+        effect.maskImage = Self.roundedMask(radius: Theme.Radius.panel)
         effect.wantsLayer = true
-        effect.layer?.cornerRadius = 14
+        effect.layer?.cornerRadius = Theme.Radius.panel
         effect.layer?.cornerCurve = .continuous
         effect.layer?.masksToBounds = true
         effect.layer?.borderWidth = 0.5
@@ -119,6 +122,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ])
         measurer = NSHostingController(rootView: AnyView(PopoverView().environmentObject(store)))
         panel.contentView = effect
+    }
+
+    /// Stretchable rounded-rect mask with the same continuous corner curve as the layer.
+    private static func roundedMask(radius: CGFloat) -> NSImage {
+        let cap = (radius * 1.6).rounded(.up)   // a continuous corner reaches ~1.53 × radius along each edge
+        let edge = cap * 2 + 1
+        let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            ctx.addPath(RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: rect).cgPath)
+            ctx.setFillColor(NSColor.black.cgColor)
+            ctx.fillPath()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: cap, left: cap, bottom: cap, right: cap)
+        image.resizingMode = .stretch
+        return image
     }
 
     private func naturalHeight() -> CGFloat {
@@ -225,11 +244,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let variants: [(String, NSAppearance.Name, Bool)] = [("light", .aqua, false), ("dark", .darkAqua, false), ("details-dark", .darkAqua, true)]
         for (name, appearance, details) in variants {
             let bg = appearance == .darkAqua ? Theme.base : NSColor(white: 0.95, alpha: 1)
+            // Same layout as DetailsView, without its ScrollView (which has no natural height to render).
             let content = details
-                ? AnyView(VStack(spacing: 0) { HeaderView(title: "Usage details"); ForEach(store.claude) { ClaudeCard(account: $0) }
-                    ForEach(store.agy) { AgyDetailCard(account: $0) } }.padding(16).frame(width: 460).fixedSize())
-                : AnyView(PopoverView())
-            let host = NSHostingView(rootView: content.environmentObject(store).background(Color(nsColor: bg)))
+                ? AnyView(VStack(alignment: .leading, spacing: 0) {
+                    HeaderView(title: "Usage details")
+                    if !store.claude.isEmpty {
+                        SectionHeader(title: "Claude", product: .claude)
+                        VStack(spacing: 8) { ForEach(store.claude) { ClaudeCard(account: $0) } }
+                    }
+                    if !store.agy.isEmpty {
+                        SectionHeader(title: "Agy", product: .agy, note: store.agyNote, top: store.claude.isEmpty ? 6 : 12)
+                        VStack(spacing: 8) { ForEach(store.agy) { AgyDetailCard(account: $0) } }
+                    }
+                }.padding(.horizontal, 18).padding(.bottom, 18).frame(width: 460).fixedSize()
+                    .background(Color(nsColor: bg)))
+                : AnyView(PopoverView().background(Color(nsColor: bg))   // the panel's rounded shape
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous)))
+            let host = NSHostingView(rootView: content.environmentObject(store))
             host.appearance = NSAppearance(named: appearance)
             let size = host.fittingSize
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)

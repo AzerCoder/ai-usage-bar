@@ -156,6 +156,9 @@ final class UsageStore: ObservableObject {
 
     private func agyDue(_ a: AgyConfig, force: Bool, _ now: Double) -> Bool {
         guard let r = cache.agy[a.name.lowercased()], r.source == a.source else { return true }
+        // Signed out: agy -p would start its Google sign-in (a browser tab) and wait for it on every
+        // poll. Re-check such an account only when the user refreshes by hand, e.g. after Sign in.
+        if r.needsLogin && !force { return false }
         return now >= (r.lastAttempt ?? 0) + (force ? 30 : agyInterval)
     }
 
@@ -245,7 +248,11 @@ final class UsageStore: ObservableObject {
         guard let a = config.agy.first(where: { $0.name == name }) else { return }
         if let b = a.bin, !b.isEmpty { Terminal.run(Paths.shellQuote(Paths.absolute(b))); return }
         var cmd = Paths.shellQuote(Paths.find("agy") ?? "agy")
-        if let h = a.home, !h.isEmpty, Paths.absolute(h) != Paths.absolute("~") { cmd = "HOME=\(Paths.shellQuote(Paths.absolute(h))) " + cmd }
+        if let h = a.home, !h.isEmpty, Paths.absolute(h) != Paths.absolute("~") {
+            try? FileManager.default.createDirectory(atPath: Paths.absolute(h), withIntermediateDirectories: true)
+            ProfileKeychain.prepare(home: Paths.absolute(h))   // so agy can keep the login it is about to get
+            cmd = "HOME=\(Paths.shellQuote(Paths.absolute(h))) " + cmd
+        }
         Terminal.run(cmd)
     }
 

@@ -6,7 +6,7 @@ A small macOS menu bar app that shows the **5-hour and weekly limits of your AI 
 - **Menu bar:** two concentric gradient rings + one number. Outer ring = 5-hour limit, inner ring = weekly limit, number = 5-hour %, for the account you pick (`menuBarAccount`).
   Each ring is coloured by its own level (neutral < 70 · amber 70–85 · orange 85–95 · red ≥ 95). A small orange dot means an agy account needs sign-in or the data is stale.
 - **Popover:** one card per Claude account, one row per agy account with mini usage bars (click a row or **Details** for the full breakdown), an alert strip when a Claude limit is ≥ 85%, and a `…` menu.
-- Light and dark mode, everything shown as **% used**. Design spec: [`design/`](design).
+- The menu bar icon follows a light or dark menu bar; the popover is always dark. Everything is shown as **% used**. Design spec: [`design/`](design).
 
 ![popover](design/popover-dark.png) ![details](design/details-dark.png)
 
@@ -36,7 +36,7 @@ If macOS refuses to open the app ("unidentified developer"): `xattr -dr com.appl
 ## First run
 
 1. The app looks for your accounts and writes `~/.config/usage-bar/config.json`:
-   `~/.claude` plus every `~/.claude-*` folder that looks like a Claude Code config dir, and agy if the `agy` binary is found.
+   `~/.claude` plus every `~/.claude-*` folder that looks like a Claude Code config dir, agy if the `agy` binary is found, and every folder in `~/.agy-accounts` (see *Several agy accounts*).
 2. **Keychain prompt.** Claude Code stores its login token in the macOS keychain. To read your usage the app asks the keychain for it
    (via `/usr/bin/security find-generic-password`), so macOS shows *"security wants to use your confidential information…"*.
    Enter your login password and choose **Always Allow** so it doesn't ask again. (After you rebuild the app, macOS may ask once more, because the new build has a new ad-hoc signature.)
@@ -75,6 +75,7 @@ If macOS refuses to open the app ("unidentified developer"): `xattr -dr com.appl
 | `claude[].bin` | Optional. Launcher to run instead of `claude` from **… → Claude accounts**. |
 | `agy[].name` | Display name. |
 | `agy[].home` | Optional. The `HOME` to run `agy` with (see *Several agy accounts*). Omit for your normal one. |
+| `agy[].bin` | Optional. Your own launcher to run instead of `agy` (e.g. a wrapper script that picks the account). Used for fetching and for **Sign in**. |
 | `agy[].enabled` | Toggle in **… → Agy accounts** or here. Disabled accounts are not queried. |
 | `quotaFile` | Optional path to a JSON file to read **instead of** fetching anything (see below). `null` = fetch natively. |
 
@@ -87,14 +88,18 @@ If the token is not in the keychain the app falls back to `<configDir>/.credenti
 
 ### Several agy accounts
 
-`agy` keeps its login under `$HOME`, so a second account is just a second home folder:
+`agy` keeps its login in the keychain of `$HOME`, so a second account is a second home folder:
 
-```bash
-mkdir -p ~/.agy-accounts/agy2
-HOME=~/.agy-accounts/agy2 agy        # sign in with the other Google account, then /quit
-```
+1. `mkdir -p ~/.agy-accounts/agy2`. On first run the app adds every folder in `~/.agy-accounts` by itself; if your config already exists,
+   add `{ "name": "agy2", "home": "~/.agy-accounts/agy2", "enabled": true }` and use **… → Reload config**.
+2. The row shows **Needs login**. Click **Sign in**: Terminal opens `agy` with that `HOME`. Sign in with the other Google account, then type `/quit`.
+3. Click refresh (↻) in the popover.
 
-then add `{ "name": "agy2", "home": "~/.agy-accounts/agy2", "enabled": true }`. An account that isn't signed in shows **Needs login** with a **Sign in** button (opens Terminal with the right `HOME`).
+A bare folder has no keychain, and macOS would answer agy with *"Keychain Not Found"*, so the app gives each such folder its own
+password-less keychain (`Library/Keychains/login.keychain-db` inside it) before it runs agy there. Your own keychain is never touched.
+Sign in through the app the first time rather than running `HOME=… agy` yourself, so that keychain exists.
+
+Already have a wrapper script per account? Point `bin` at it instead of using `home`.
 
 ### `quotaFile` (optional, for scripts)
 
@@ -118,11 +123,11 @@ Windows whose `resets` time has passed are shown as 0%.
 | What | How |
 |---|---|
 | Claude limits | `GET https://api.anthropic.com/api/oauth/usage` with your own OAuth token (`Authorization: Bearer …`, `anthropic-beta: oauth-2025-04-20`). The response has `five_hour` / `seven_day` utilisation and reset times. |
-| agy limits | runs `agy -p "/quota"` (with `HOME` set for extra accounts) and parses its table. agy talks to Google itself; the app doesn't. |
+| agy limits | runs `agy -p /usage --output-format json` (with `HOME` set for extra accounts) and reads the quota groups agy reports (Gemini, and Claude & GPT when your plan has them). agy talks to Google itself; the app doesn't. A signed-out account is only re-checked when you refresh by hand, because agy then starts its browser sign-in. |
 | Rate limits | Each Claude account is called at most once per 5 minutes. On HTTP 429 the app honours `Retry-After` (otherwise backs off 15 min, doubling, max 1 h), keeps showing the last good numbers and marks the data stale (orange dot). |
 | Cache | `~/Library/Caches/dev.thexayotbe.usage/cache.json`: last numbers and back-off timers, so relaunching doesn't re-poll. **No tokens are ever written to disk or logs.** |
 
-The app talks to **`api.anthropic.com` only**, with your own token, and nothing else: no telemetry, no analytics, no third-party servers. It is ~1,700 lines of Swift; read it.
+The app talks to **`api.anthropic.com` only**, with your own token, and nothing else: no telemetry, no analytics, no third-party servers. It is ~2,000 lines of Swift; read it.
 
 ## Troubleshooting
 
@@ -132,7 +137,9 @@ The app talks to **`api.anthropic.com` only**, with your own token, and nothing 
 | "No Claude login found" | Sign in with Claude Code on that config dir (**… → Claude accounts → Sign in…**), or allow the keychain prompt. Check `configDir`. |
 | "Claude token expired / rejected" | Open a Claude Code session on that account once; it refreshes the token. |
 | "Rate limited by Anthropic" (429) | Normal if you or another tool also poll the usage endpoint. The app backs off by itself and keeps the old numbers. Don't run other pollers on the same account. |
-| agy row says *Needs login* | Click **Sign in**, finish the Google login in Terminal, type `/quit`. |
+| agy row says *Needs login* | Click **Sign in**, finish the Google login in Terminal, type `/quit`, then click refresh (↻). The app doesn't re-check a signed-out account by itself. An account that worked before is retried once first, so a network hiccup doesn't show this. |
+| *Keychain Not Found* when signing in an extra agy account | You ran `HOME=… agy` before the app prepared that folder. Click **Sign in** in the app instead. |
+| No *Claude & GPT* bar on an agy row | agy only reports the model groups your plan includes; the app shows what agy returns. |
 | agy not found | Install it so that it's in `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin` or your `PATH`. |
 | Config problem | The alert strip shows the JSON error. Fix the file and **Reload config**. Delete it to regenerate. |
 | *Launch at login* does nothing | Run the app from `~/Applications` (use `./install.sh`), not from `build/`. |
