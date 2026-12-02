@@ -1,4 +1,4 @@
-# Usage
+# AI Usage Bar
 
 A small macOS menu bar app that shows the **5-hour and weekly limits of your AI coding accounts** in one place:
 **Claude Code** (any number of accounts) and **agy** (Google Antigravity CLI, any number of accounts) — so you never have to run `/usage` in each tool.
@@ -23,8 +23,8 @@ A small macOS menu bar app that shows the **5-hour and weekly limits of your AI 
 ## Install
 
 ```bash
-git clone https://github.com/AzerCoder/usage-bar.git
-cd usage-bar
+git clone https://github.com/AzerCoder/ai-usage-bar.git
+cd ai-usage-bar
 ./install.sh
 ```
 
