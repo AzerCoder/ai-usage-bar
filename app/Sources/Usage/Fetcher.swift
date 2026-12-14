@@ -311,7 +311,12 @@ enum AgyFetcher {
             return rec
         }
         if isLoginPrompt(r.output) {
-            rec.needsLogin = true; rec.error = nil
+            // Right after wake the network may be down: agy can't refresh a still-valid token and falls back to sign-in.
+            if await googleReachable() {
+                rec.needsLogin = true; rec.error = nil
+            } else {
+                rec.error = "Offline: could not reach Google to refresh the agy login. Will retry."
+            }
         } else if r.timedOut {
             rec.error = "agy /usage timed out"
         } else {
@@ -319,6 +324,20 @@ enum AgyFetcher {
             rec.error = tail.isEmpty ? "agy returned no quota data" : String(tail.suffix(200))
         }
         return rec
+    }
+
+    static func googleReachable() async -> Bool {
+        var req = URLRequest(url: URL(string: "https://oauth2.googleapis.com/")!)
+        req.httpMethod = "HEAD"
+        req.timeoutInterval = 10
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.finishTasksAndInvalidate() }
+        do {
+            _ = try await session.data(for: req)
+            return true
+        } catch {
+            return false
+        }
     }
 
     static func hasQuota(_ text: String) -> Bool {
